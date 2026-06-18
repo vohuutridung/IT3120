@@ -1,0 +1,112 @@
+' style.puml - Shared Black, Grey, and White theme for PlantUML diagrams
+
+' Common settings
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+skinparam roundcorner 6
+skinparam defaultFontName "Helvetica"
+skinparam defaultFontSize 12
+skinparam defaultFontColor #222222
+skinparam BackgroundColor #FFFFFF
+
+' Arrow styling
+skinparam ArrowColor #444444
+skinparam ArrowThickness 1.2
+
+' Class Diagram styling
+skinparam class {
+    BackgroundColor #FFFFFF
+    BorderColor #222222
+    BorderThickness 1.2
+    HeaderBackgroundColor #F0F0F0
+    FontSize 12
+    FontColor #222222
+    AttributeFontColor #444444
+    MethodFontColor #444444
+}
+
+' Interface, Enum styling
+skinparam interface {
+    BackgroundColor #FFFFFF
+    BorderColor #222222
+    HeaderBackgroundColor #ECECEC
+}
+
+skinparam enum {
+    BackgroundColor #FFFFFF
+    BorderColor #222222
+    HeaderBackgroundColor #ECECEC
+}
+
+' Package styling
+skinparam package {
+    BackgroundColor #F8F9FA
+    BorderColor #CCCCCC
+    BorderThickness 1
+    FontColor #111111
+}
+
+' Actor styling
+skinparam actor {
+    BackgroundColor #FFFFFF
+    BorderColor #222222
+    BorderThickness 1.2
+}
+
+' Sequence Diagram styling
+skinparam participant {
+    BackgroundColor #FFFFFF
+    BorderColor #222222
+    BorderThickness 1.2
+    HeaderBackgroundColor #F0F0F0
+}
+
+skinparam boundary {
+    BackgroundColor #FFFFFF
+    BorderColor #222222
+    BorderThickness 1.2
+}
+
+skinparam control {
+    BackgroundColor #FFFFFF
+    BorderColor #222222
+    BorderThickness 1.2
+}
+
+skinparam entity {
+    BackgroundColor #FFFFFF
+    BorderColor #222222
+    BorderThickness 1.2
+}
+
+skinparam database {
+    BackgroundColor #FFFFFF
+    BorderColor #222222
+    BorderThickness 1.2
+}
+
+skinparam collections {
+    BackgroundColor #FFFFFF
+    BorderColor #222222
+    BorderThickness 1.2
+}
+
+skinparam box {
+    BackgroundColor #F8F9FA
+    BorderColor #CCCCCC
+}
+
+' Note styling
+skinparam note {
+    BackgroundColor #FFFFFF
+    BorderColor #888888
+    BorderThickness 1
+}
+
+' Alt/Loop/Group box styling for sequence diagrams
+skinparam SequenceGroup {
+    BackgroundColor #F8F9FA
+    BorderColor #CCCCCC
+    HeaderBackgroundColor #ECECEC
+}

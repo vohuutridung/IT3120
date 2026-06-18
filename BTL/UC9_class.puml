@@ -1,0 +1,155 @@
+@startuml
+
+!include style.puml
+
+allowmixing
+
+actor Admin
+
+package "Presentation Layer" {
+  class AdminController {
+    + createResident(dto: ResidentRequestDTO): ResponseEntity
+    + updateResident(residentId: Long, dto: ResidentRequestDTO): ResponseEntity
+    + checkoutResident(residentId: Long): ResponseEntity
+    + searchResidents(keyword: String): ResponseEntity
+  }
+
+  class ResidentRequestDTO {
+    - fullName: String
+    - dateOfBirth: Date
+    - citizenId: String
+    - phoneNumber: String
+    - email: String
+    - apartmentId: Long
+    - isOwner: Boolean
+  }
+
+  class ResidentResponseDTO {
+    - residentId: Long
+    - fullName: String
+    - dateOfBirth: Date
+    - citizenId: String
+    - phoneNumber: String
+    - email: String
+    - apartmentId: Long
+    - roomNumber: String
+    - isOwner: Boolean
+    - status: ResidentStatus
+  }
+
+  class ResidentActionResponseDTO {
+    - message: String
+    - success: Boolean
+  }
+}
+
+package "Business Layer" {
+  class ResidentService {
+    + createResident(dto: ResidentRequestDTO): ResidentResponseDTO
+    + updateResident(residentId: Long, dto: ResidentRequestDTO): ResidentResponseDTO
+    + checkoutResident(residentId: Long, adminId: Long): ResidentActionResponseDTO
+    + searchResidents(keyword: String): List<ResidentResponseDTO>
+  }
+
+  class ResidentMapper {
+    + toEntity(dto: ResidentRequestDTO): Resident
+    + updateEntity(resident: Resident, dto: ResidentRequestDTO): void
+    + toResponseDTO(resident: Resident, apartment: Apartment): ResidentResponseDTO
+    + toActionResponse(message: String): ResidentActionResponseDTO
+  }
+}
+
+package "Data Access Layer" {
+  interface ResidentRepository {
+    + findById(residentId: Long): Resident
+    + findByKeyword(keyword: String): List<Resident>
+    + existsByCitizenId(citizenId: String): Boolean
+    + existsByEmail(email: String): Boolean
+    + existsByCitizenIdAndIdNot(citizenId: String, residentId: Long): Boolean
+    + existsByEmailAndIdNot(email: String, residentId: Long): Boolean
+    + countOwnersByApartmentId(apartmentId: Long): Long
+    + countActiveResidentsByApartmentId(apartmentId: Long): Long
+    + save(resident: Resident): Resident
+  }
+
+  interface ApartmentRepository {
+    + findById(apartmentId: Long): Apartment
+    + save(apartment: Apartment): Apartment
+  }
+
+  interface DeleteResidentHistoryRepository {
+    + save(history: DeleteResidentHistory): DeleteResidentHistory
+  }
+}
+
+package "Entity" {
+  class Resident {
+    - id: Long
+    - fullName: String
+    - dateOfBirth: Date
+    - citizenId: String
+    - phoneNumber: String
+    - email: String
+    - isOwner: Boolean
+    - apartmentId: Long
+    - status: ResidentStatus
+  }
+
+  class Apartment {
+    - id: Long
+    - roomNumber: String
+    - buildingName: String
+    - area: Double
+    - status: ApartmentStatus
+  }
+
+  class DeleteResidentHistory {
+    - id: Long
+    - residentId: Long
+    - residentFullName: String
+    - citizenId: String
+    - apartmentId: Long
+    - deletedAt: DateTime
+    - deletedByAdminId: Long
+  }
+
+  enum ResidentStatus {
+    ACTIVE
+    MOVED_OUT
+  }
+
+  enum ApartmentStatus {
+    OCCUPIED
+    VACANT
+  }
+}
+
+Admin --> AdminController : manage residents
+
+AdminController ..> ResidentRequestDTO : receives
+AdminController ..> ResidentResponseDTO : returns
+AdminController ..> ResidentActionResponseDTO : returns
+AdminController --> ResidentService : call
+
+ResidentService --> ResidentRepository : create / update / search / checkout
+ResidentService --> ApartmentRepository : check apartment
+ResidentService --> DeleteResidentHistoryRepository : save history
+ResidentService ..> ResidentMapper : uses
+
+ResidentMapper ..> ResidentRequestDTO : reads
+ResidentMapper ..> Resident : creates / updates / reads
+ResidentMapper ..> Apartment : reads
+ResidentMapper ..> ResidentResponseDTO : creates
+ResidentMapper ..> ResidentActionResponseDTO : creates
+
+ResidentRepository ..> Resident : manages
+ApartmentRepository ..> Apartment : manages
+DeleteResidentHistoryRepository ..> DeleteResidentHistory : manages
+
+Apartment "1" -- "0..*" Resident : contains
+Resident --> ResidentStatus
+Apartment --> ApartmentStatus
+DeleteResidentHistory ..> Resident : records removed resident
+DeleteResidentHistory ..> Apartment : records old apartment
+
+@enduml

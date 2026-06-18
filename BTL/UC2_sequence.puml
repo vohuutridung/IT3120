@@ -1,0 +1,42 @@
+@startuml
+
+!include style.puml
+
+title Sequence Diagram - UC002 Đăng xuất
+
+actor "Người dùng\n(Resident/Collector/Admin)" as User
+boundary "UI\nFrontend" as UI
+control "MiddlewareChain" as Middleware
+control "AuthController" as Controller
+control "AuthService" as Service
+control "AuthMapper" as Mapper
+collections "Client Storage\nlocalStorage/cookie" as Storage
+
+User -> UI : Nhấn nút "Đăng xuất"
+
+UI -> Middleware : POST /api/auth/logout\nAuthorization: Bearer accessToken
+
+Middleware -> Middleware : Logging request
+Middleware -> Middleware : Rate limit check
+Middleware -> Middleware : Parse JWT token
+Middleware -> Middleware : Check authenticated user
+
+alt Token không hợp lệ hoặc đã hết hạn
+    Middleware --> UI : HTTP 401 Unauthorized
+    UI -> Storage : Xóa JWT Token nếu còn tồn tại
+    UI --> User : Chuyển hướng về trang đăng nhập
+else Token hợp lệ
+    Middleware -> Controller : Forward logout request
+
+    Controller -> Service : logout()
+    Service -> Mapper : toLogoutResponse("Đăng xuất thành công")
+    Mapper --> Service : LogoutResponseDTO
+
+    Service --> Controller : LogoutResponseDTO
+    Controller --> UI : HTTP 200 OK\n"Đăng xuất thành công"
+
+    UI -> Storage : Xóa Access Token,\nRefresh Token và thông tin cá nhân
+    UI --> User : Chuyển hướng về trang đăng nhập
+end
+
+@enduml

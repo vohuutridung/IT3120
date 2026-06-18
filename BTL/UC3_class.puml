@@ -1,0 +1,91 @@
+@startuml
+
+!include style.puml
+
+allowmixing
+
+actor Resident
+actor Collector
+actor Admin
+
+package "Presentation Layer" {
+  class AuthController {
+    + changePassword(accountId: Long, dto: ChangePasswordRequestDTO): ResponseEntity
+  }
+
+  class ChangePasswordRequestDTO {
+    - currentPassword: String
+    - newPassword: String
+    - confirmPassword: String
+  }
+
+  class ChangePasswordResponseDTO {
+    - message: String
+    - success: Boolean
+  }
+}
+
+package "Business Layer" {
+  class AuthService {
+    + changePassword(accountId: Long, currentPassword: String, newPassword: String): ChangePasswordResponseDTO
+  }
+
+  class AuthMapper {
+    + toChangePasswordResponse(message: String): ChangePasswordResponseDTO
+  }
+
+  class PasswordEncoder {
+    + matches(rawPassword: String, encodedPassword: String): Boolean
+    + encode(rawPassword: String): String
+  }
+}
+
+package "Data Access Layer" {
+  interface AccountRepository {
+    + findById(accountId: Long): Account
+    + save(account: Account): Account
+  }
+}
+
+package "Entity" {
+  class Account {
+    - id: Long
+    - username: String
+    - passwordHash: String
+    - fullName: String
+    - role: Role
+    - status: AccountStatus
+  }
+
+  enum Role {
+    ADMIN
+    COLLECTOR
+    RESIDENT
+  }
+
+  enum AccountStatus {
+    ACTIVE
+    LOCKED
+  }
+}
+
+Resident --> AuthController : change password
+Collector --> AuthController : change password
+Admin --> AuthController : change password
+
+AuthController ..> ChangePasswordRequestDTO : receives
+AuthController ..> ChangePasswordResponseDTO : returns
+AuthController --> AuthService : call
+
+AuthService --> AccountRepository : find / update account
+AuthService ..> PasswordEncoder : verify and encode password
+AuthService ..> AuthMapper : uses
+
+AuthMapper ..> ChangePasswordResponseDTO : creates
+
+AccountRepository ..> Account : manages
+
+Account --> Role
+Account --> AccountStatus
+
+@enduml

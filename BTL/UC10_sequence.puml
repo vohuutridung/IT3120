@@ -1,0 +1,159 @@
+@startuml
+
+!include style.puml
+
+title Sequence Diagram - UC010 Quản lý tài khoản nhân viên và cư dân
+
+actor "Admin" as Admin
+boundary "UI\nFrontend" as UI
+control "MiddlewareChain" as Middleware
+control "AdminController" as Controller
+control "AccountService" as Service
+database "AccountRepository" as AccountRepo
+control "PasswordEncoder" as Encoder
+control "ActiveTransactionChecker" as TransactionChecker
+control "AccountMapper" as Mapper
+database "MySQL Database" as DB
+
+Admin -> UI : Mở màn hình\n"Quản lý nhân viên và cư dân"
+Admin -> UI : Chọn thao tác:\nTạo tài khoản / Khóa / Mở khóa
+
+UI -> Middleware : HTTP Request quản lý tài khoản\nAuthorization: Bearer accessToken
+
+Middleware -> Middleware : Logging request
+Middleware -> Middleware : Rate limit check
+Middleware -> Middleware : Parse JWT token
+Middleware -> Middleware : Check role = ADMIN
+
+alt Token không hợp lệ hoặc không có quyền Admin
+    Middleware --> UI : HTTP 401/403\nUnauthorized / Forbidden
+    UI --> Admin : Hiển thị lỗi xác thực\nhoặc lỗi phân quyền
+else Token hợp lệ và có quyền Admin
+    Middleware -> Controller : Forward request\nwith adminId from token
+
+    alt Luồng Cấp tài khoản mới
+        Admin -> UI : Nhập họ tên, username,\nmật khẩu tạm thời và vai trò
+        UI -> Controller : POST /api/admin/accounts\nAccountRequestDTO
+
+        Controller -> Controller : Validate dữ liệu đầu vào
+
+        alt Dữ liệu đầu vào không hợp lệ
+            Controller --> UI : HTTP 400 Bad Request\n"Dữ liệu tài khoản không hợp lệ"
+            UI --> Admin : Hiển thị lỗi nhập liệu
+        else Dữ liệu hợp lệ
+            Controller -> Service : createAccount(dto)
+
+            Service -> AccountRepo : existsByUsername(dto.username)
+            AccountRepo -> DB : SELECT COUNT(*)\nWHERE username = ?
+            DB --> AccountRepo : count
+            AccountRepo --> Service : true / false
+
+            alt Username đã tồn tại
+                Service --> Controller : throw DuplicateUsernameException
+                Controller --> UI : HTTP 409 Conflict\n"Username đã tồn tại"
+                UI --> Admin : Hiển thị thông báo,\nyêu cầu chọn username khác
+            else Username chưa tồn tại
+                Service -> Service : Kiểm tra role hợp lệ\nCOLLECTOR hoặc RESIDENT
+
+                alt Role không hợp lệ
+                    Service --> Controller : throw InvalidRoleException
+                    Controller --> UI : HTTP 400 Bad Request\n"Vai trò không hợp lệ"
+                    UI --> Admin : Hiển thị lỗi vai trò
+                else Role hợp lệ
+                    Service -> Encoder : encode(dto.temporaryPassword)
+                    Encoder --> Service : passwordHash
+
+                    Service -> Mapper : toEntity(dto, passwordHash)
+                    Mapper --> Service : Account
+
+                    Service -> Service : Gán status = ACTIVE
+
+                    Service -> AccountRepo : save(account)
+                    AccountRepo -> DB : INSERT INTO account
+                    DB --> AccountRepo : Insert success
+                    AccountRepo --> Service : Saved Account
+
+                    Service -> Mapper : toResponseDTO(account)
+                    Mapper --> Service : AccountResponseDTO
+
+                    Service --> Controller : AccountResponseDTO
+                    Controller --> UI : HTTP 201 Created\nThông tin tài khoản mới
+                    UI --> Admin : Hiển thị thông báo\n"Tạo tài khoản thành công"
+                end
+            end
+        end
+
+    else Luồng Khóa tài khoản
+        Admin -> UI : Tìm nhân viên/cư dân\nvà chọn "Khóa tài khoản"
+        UI -> Controller : PUT /api/admin/accounts/{accountId}/lock
+
+        Controller -> Service : lockAccount(accountId)
+
+        Service -> AccountRepo : findById(accountId)
+        AccountRepo -> DB : SELECT account\nWHERE id = ?
+        DB --> AccountRepo : Account data / null
+        AccountRepo --> Service : Account / null
+
+        alt Không tìm thấy tài khoản
+            Service --> Controller : throw AccountNotFoundException
+            Controller --> UI : HTTP 404 Not Found\n"Không tìm thấy tài khoản"
+            UI --> Admin : Hiển thị thông báo không tìm thấy
+        else Tìm thấy tài khoản
+            Service -> TransactionChecker : hasActiveTransaction(accountId)
+            TransactionChecker --> Service : true / false
+
+            alt Tài khoản đang thực hiện giao dịch
+                Service --> Controller : throw ActiveTransactionException
+                Controller --> UI : HTTP 409 Conflict\n"Tài khoản đang thực hiện giao dịch"
+                UI --> Admin : Hiển thị cảnh báo cho Admin
+            else Không có giao dịch đang thực hiện
+                Service -> Service : Cập nhật account.status = LOCKED
+
+                Service -> AccountRepo : save(account)
+                AccountRepo -> DB : UPDATE account\nSET status = 'LOCKED'\nWHERE id = ?
+                DB --> AccountRepo : Update success
+                AccountRepo --> Service : Updated Account
+
+                Service -> Mapper : toActionResponse("Khóa tài khoản thành công")
+                Mapper --> Service : AccountActionResponseDTO
+
+                Service --> Controller : AccountActionResponseDTO
+                Controller --> UI : HTTP 200 OK\n"Khóa tài khoản thành công"
+                UI --> Admin : Hiển thị thông báo\n"Khóa tài khoản thành công"
+            end
+        end
+
+    else Luồng Mở khóa tài khoản
+        Admin -> UI : Tìm nhân viên/cư dân\nvà chọn "Mở khóa"
+        UI -> Controller : PUT /api/admin/accounts/{accountId}/unlock
+
+        Controller -> Service : unlockAccount(accountId)
+
+        Service -> AccountRepo : findById(accountId)
+        AccountRepo -> DB : SELECT account\nWHERE id = ?
+        DB --> AccountRepo : Account data / null
+        AccountRepo --> Service : Account / null
+
+        alt Không tìm thấy tài khoản
+            Service --> Controller : throw AccountNotFoundException
+            Controller --> UI : HTTP 404 Not Found\n"Không tìm thấy tài khoản"
+            UI --> Admin : Hiển thị thông báo không tìm thấy
+        else Tìm thấy tài khoản
+            Service -> Service : Cập nhật account.status = ACTIVE
+
+            Service -> AccountRepo : save(account)
+            AccountRepo -> DB : UPDATE account\nSET status = 'ACTIVE'\nWHERE id = ?
+            DB --> AccountRepo : Update success
+            AccountRepo --> Service : Updated Account
+
+            Service -> Mapper : toActionResponse("Mở khóa tài khoản thành công")
+            Mapper --> Service : AccountActionResponseDTO
+
+            Service --> Controller : AccountActionResponseDTO
+            Controller --> UI : HTTP 200 OK\n"Mở khóa tài khoản thành công"
+            UI --> Admin : Hiển thị thông báo\n"Mở khóa tài khoản thành công"
+        end
+    end
+end
+
+@enduml

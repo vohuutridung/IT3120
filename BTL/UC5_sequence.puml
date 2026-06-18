@@ -1,0 +1,79 @@
+@startuml
+
+!include style.puml
+
+title Sequence Diagram - UC005 Xem danh sách hóa đơn chi phí hàng tháng
+
+actor "Resident\n(Cư dân)" as Resident
+boundary "UI\nFrontend" as UI
+control "MiddlewareChain" as Middleware
+control "ResidentController" as Controller
+control "BillingService" as Service
+database "ResidentRepository" as ResidentRepo
+database "MonthlyBillRepository" as BillRepo
+control "BillMapper" as Mapper
+database "MySQL Database" as DB
+
+Resident -> UI : Chọn mục\n"Hóa đơn / Chi phí"
+
+UI -> UI : Lấy kỳ tháng hiện tại\nhoặc tháng/năm được chọn
+
+UI -> Middleware : GET /api/resident/bills?monthYear=MM/YYYY\nAuthorization: Bearer accessToken
+
+Middleware -> Middleware : Logging request
+Middleware -> Middleware : Rate limit check
+Middleware -> Middleware : Parse JWT token
+Middleware -> Middleware : Check role = RESIDENT
+
+alt Token không hợp lệ hoặc không có quyền Resident
+    Middleware --> UI : HTTP 401/403\nUnauthorized / Forbidden
+    UI --> Resident : Hiển thị lỗi xác thực\nhoặc lỗi phân quyền
+else Token hợp lệ và có quyền Resident
+    Middleware -> Controller : Forward request\nwith accountId from token
+
+    Controller -> Controller : Nhận tham số monthYear
+    Controller -> Controller : Nếu monthYear rỗng\nthì dùng tháng hiện tại
+    Controller -> Controller : Validate định dạng MM/YYYY
+
+    alt monthYear không hợp lệ
+        Controller --> UI : HTTP 400 Bad Request\n"Kỳ tháng không hợp lệ"
+        UI --> Resident : Hiển thị lỗi nhập liệu
+    else monthYear hợp lệ
+        Controller -> Service : getMonthlyBills(accountId, monthYear)
+
+        Service -> ResidentRepo : findByAccountId(accountId)
+        ResidentRepo -> DB : SELECT resident\nWHERE account_id = ?
+        DB --> ResidentRepo : Resident data / null
+        ResidentRepo --> Service : Resident / null
+
+        alt Không tìm thấy cư dân hoặc chưa gán căn hộ
+            Service --> Controller : throw ApartmentNotAssignedException
+            Controller --> UI : HTTP 200 OK\n"Chưa có thông tin căn hộ"
+            UI --> Resident : Hiển thị thông báo\n"Chưa có thông tin căn hộ"
+        else Cư dân đã được gán vào căn hộ
+            Service -> BillRepo : findByApartmentIdAndMonthYear(\nresident.apartmentId, monthYear)
+            BillRepo -> DB : SELECT monthly_bills\nWHERE apartment_id = ?\nAND month_year = ?
+            DB --> BillRepo : List<MonthlyBill>
+            BillRepo --> Service : monthlyBills
+
+            alt Danh sách hóa đơn rỗng
+                Service --> Controller : Empty list
+                Controller --> UI : HTTP 200 OK\n"Chưa có dữ liệu cho kỳ này"
+                UI --> Resident : Hiển thị thông báo\n"Chưa có dữ liệu cho kỳ này"
+            else Có dữ liệu hóa đơn
+                loop Với mỗi MonthlyBill
+                    Service -> Mapper : toBillResponse(bill)
+                    Mapper -> Mapper : Tạo danh sách khoản phí:\nĐiện, Nước, Quản lý, Gửi xe
+                    Mapper --> Service : BillResponseDTO
+                end
+
+                Service --> Controller : List<BillResponseDTO>
+                Controller --> UI : HTTP 200 OK\nDanh sách hóa đơn
+
+                UI --> Resident : Hiển thị danh sách khoản phí:\ntên khoản phí, số tiền,\ntháng/năm, trạng thái
+            end
+        end
+    end
+end
+
+@enduml

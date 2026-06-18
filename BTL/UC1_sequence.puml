@@ -1,0 +1,86 @@
+@startuml UC1_Sequence_Diagram
+
+!include style.puml
+
+title Sequence Diagram - UC001 Đăng nhập
+
+actor "Người dùng\n(Resident/Collector/Admin)" as User
+boundary "UI\nFrontend" as UI
+control "MiddlewareChain" as Middleware
+control "AuthController" as Controller
+control "AuthService" as Service
+database "AccountRepository" as AccountRepo
+control "PasswordEncoder" as Encoder
+control "JwtService" as JwtService
+control "AuthMapper" as Mapper
+database "MySQL Database" as DB
+
+User -> UI : Truy cập trang đăng nhập\nnhập Username, Password\nvà bấm "Đăng nhập"
+
+UI -> Middleware : POST /api/auth/login\nbody: username, password
+
+Middleware -> Middleware : Logging request
+Middleware -> Middleware : Rate limit check
+Middleware -> Middleware : Public API\nbypass JWT parsing and permission check
+
+Middleware -> Controller : Forward login request
+
+Controller -> Controller : Map JSON body\nthành LoginRequestDTO
+Controller -> Controller : Validate username/password
+
+alt Dữ liệu đầu vào không hợp lệ
+    Controller --> UI : HTTP 400 Bad Request\n"Username hoặc Password không hợp lệ"
+    UI --> User : Hiển thị lỗi nhập liệu
+else Dữ liệu đầu vào hợp lệ
+    Controller -> Service : login(dto.username, dto.password)
+
+    Service -> AccountRepo : findByUsername(username)
+    AccountRepo -> DB : SELECT account\nWHERE username = ?
+    DB --> AccountRepo : Account data / null
+    AccountRepo --> Service : Account / null
+
+    alt Không tìm thấy tài khoản
+        Service --> Controller : throw AuthenticationException
+        Controller --> UI : HTTP 401 Unauthorized\n"Sai Username hoặc Password"
+        UI --> User : Hiển thị lỗi xác thực
+    else Tìm thấy tài khoản
+        Service -> Encoder : matches(password, account.passwordHash)
+        Encoder --> Service : true / false
+
+        alt Password không khớp
+            Service --> Controller : throw AuthenticationException
+            Controller --> UI : HTTP 401 Unauthorized\n"Sai Username hoặc Password"
+            UI --> User : Hiển thị lỗi xác thực
+        else Password đúng
+            alt account.status == LOCKED
+                Service --> Controller : throw AccountLockedException
+                Controller --> UI : HTTP 403 Forbidden\n"Tài khoản bị vô hiệu hóa"
+                UI --> User : Hiển thị thông báo tài khoản bị khóa
+            else account.status == ACTIVE
+                Service -> JwtService : generateAccessToken(account)
+                JwtService --> Service : accessToken
+
+                Service -> JwtService : generateRefreshToken(account)
+                JwtService --> Service : refreshToken
+
+                Service -> Mapper : toLoginResponse(account, accessToken, refreshToken)
+                Mapper --> Service : LoginResponseDTO
+
+                Service --> Controller : LoginResponseDTO
+                Controller --> UI : HTTP 200 OK\naccessToken, refreshToken,\nuserInfo, role
+
+                UI -> UI : Lưu JWT Token và thông tin cá nhân\nvào localStorage/cookie
+
+                alt role == ADMIN
+                    UI --> User : Chuyển hướng đến trang chủ Admin
+                else role == COLLECTOR
+                    UI --> User : Chuyển hướng đến trang chủ Collector
+                else role == RESIDENT
+                    UI --> User : Chuyển hướng đến trang chủ Resident
+                end
+            end
+        end
+    end
+end
+
+@enduml

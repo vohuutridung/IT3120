@@ -1,0 +1,115 @@
+@startuml
+
+!include style.puml
+
+allowmixing
+
+actor Admin
+
+package "Presentation Layer" {
+  class AdminController {
+    + createAccount(dto: AccountRequestDTO): ResponseEntity
+    + lockAccount(accountId: Long): ResponseEntity
+    + unlockAccount(accountId: Long): ResponseEntity
+    + searchAccounts(keyword: String): ResponseEntity
+  }
+
+  class AccountRequestDTO {
+    - fullName: String
+    - username: String
+    - temporaryPassword: String
+    - role: Role
+  }
+
+  class AccountResponseDTO {
+    - accountId: Long
+    - fullName: String
+    - username: String
+    - role: Role
+    - status: AccountStatus
+  }
+
+  class AccountActionResponseDTO {
+    - message: String
+    - success: Boolean
+  }
+}
+
+package "Business Layer" {
+  class AccountService {
+    + createAccount(dto: AccountRequestDTO): AccountResponseDTO
+    + lockAccount(accountId: Long): AccountActionResponseDTO
+    + unlockAccount(accountId: Long): AccountActionResponseDTO
+    + searchAccounts(keyword: String): List<AccountResponseDTO>
+  }
+
+  class AccountMapper {
+    + toEntity(dto: AccountRequestDTO, passwordHash: String): Account
+    + toResponseDTO(account: Account): AccountResponseDTO
+    + toActionResponse(message: String): AccountActionResponseDTO
+  }
+
+  class PasswordEncoder {
+    + encode(rawPassword: String): String
+  }
+
+  class ActiveTransactionChecker {
+    + hasActiveTransaction(accountId: Long): Boolean
+  }
+}
+
+package "Data Access Layer" {
+  interface AccountRepository {
+    + findById(accountId: Long): Account
+    + findByUsername(username: String): Account
+    + existsByUsername(username: String): Boolean
+    + findByKeyword(keyword: String): List<Account>
+    + save(account: Account): Account
+  }
+}
+
+package "Entity" {
+  class Account {
+    - id: Long
+    - fullName: String
+    - username: String
+    - passwordHash: String
+    - role: Role
+    - status: AccountStatus
+  }
+
+  enum Role {
+    ADMIN
+    COLLECTOR
+    RESIDENT
+  }
+
+  enum AccountStatus {
+    ACTIVE
+    LOCKED
+  }
+}
+
+Admin --> AdminController : manage accounts
+
+AdminController ..> AccountRequestDTO : receives
+AdminController ..> AccountResponseDTO : returns
+AdminController ..> AccountActionResponseDTO : returns
+AdminController --> AccountService : call
+
+AccountService --> AccountRepository : create / find / update account
+AccountService ..> PasswordEncoder : encode password
+AccountService ..> ActiveTransactionChecker : check active transaction
+AccountService ..> AccountMapper : uses
+
+AccountMapper ..> AccountRequestDTO : reads
+AccountMapper ..> Account : creates / reads
+AccountMapper ..> AccountResponseDTO : creates
+AccountMapper ..> AccountActionResponseDTO : creates
+
+AccountRepository ..> Account : manages
+
+Account --> Role
+Account --> AccountStatus
+
+@enduml

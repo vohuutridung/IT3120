@@ -1,0 +1,101 @@
+@startuml
+
+!include style.puml
+
+allowmixing
+
+actor "Resident" as ResidentActor
+
+package "Presentation Layer" {
+  class ResidentController {
+    +getApartmentInfo(accountId: Long): ResponseEntity
+  }
+
+  class ApartmentInfoResponseDTO {
+    -apartmentId: Long
+    -roomNumber: String
+    -buildingName: String
+    -area: Double
+    -ownerName: String
+    -members: List<MemberResponseDTO>
+  }
+
+  class MemberResponseDTO {
+    -residentId: Long
+    -fullName: String
+    -dateOfBirth: Date
+    -citizenId: String
+    -phoneNumber: String
+    -email: String
+  }
+}
+
+package "Business Layer" {
+  class ResidentService {
+    +getApartmentInfo(accountId: Long): ApartmentInfoResponseDTO
+  }
+
+  class ApartmentInfoMapper {
+    +toApartmentInfoResponse(apartment: Apartment, members: List<Resident>): ApartmentInfoResponseDTO
+    +toMemberResponse(resident: Resident): MemberResponseDTO
+  }
+}
+
+package "Data Access Layer" {
+  interface ResidentRepository {
+    +findByAccountId(accountId: Long): Resident
+    +findByApartmentId(apartmentId: Long): List<Resident>
+  }
+
+  interface ApartmentRepository {
+    +findById(apartmentId: Long): Apartment
+  }
+}
+
+package "Entity" {
+  class "Resident" as ResidentEntity {
+    -id: Long
+    -fullName: String
+    -dateOfBirth: Date
+    -citizenId: String
+    -phoneNumber: String
+    -email: String
+    -isOwner: Boolean
+    -apartmentId: Long
+  }
+
+  class Apartment {
+    -id: Long
+    -roomNumber: String
+    -buildingName: String
+    -area: Double
+    -status: ApartmentStatus
+  }
+
+  enum ApartmentStatus {
+    OCCUPIED
+    VACANT
+  }
+}
+
+ResidentActor --> ResidentController : view apartment info
+
+ResidentController --> ResidentService : call
+ResidentController ..> ApartmentInfoResponseDTO : returns
+
+ResidentService --> ResidentRepository : find resident / members
+ResidentService --> ApartmentRepository : find apartment
+ResidentService ..> ApartmentInfoMapper : uses
+
+ApartmentInfoMapper ..> Apartment : reads
+ApartmentInfoMapper ..> ResidentEntity : reads
+ApartmentInfoMapper ..> ApartmentInfoResponseDTO : creates
+ApartmentInfoMapper ..> MemberResponseDTO : creates
+
+ResidentRepository ..> ResidentEntity : manages
+ApartmentRepository ..> Apartment : manages
+
+Apartment "1" -- "0..*" ResidentEntity : contains
+Apartment --> ApartmentStatus
+
+@enduml

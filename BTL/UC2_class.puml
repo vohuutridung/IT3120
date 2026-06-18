@@ -1,0 +1,43 @@
+@startuml
+
+!include style.puml
+
+allowmixing
+
+actor Resident
+actor Collector
+actor Admin
+
+package "Presentation Layer" {
+  class AuthController {
+    + logout(): ResponseEntity
+  }
+
+  class LogoutResponseDTO {
+    - message: String
+    - success: Boolean
+  }
+}
+
+package "Business Layer" {
+  class AuthService {
+    + logout(): LogoutResponseDTO
+  }
+
+  class AuthMapper {
+    + toLogoutResponse(message: String): LogoutResponseDTO
+  }
+}
+
+Resident --> AuthController : logout
+Collector --> AuthController : logout
+Admin --> AuthController : logout
+
+AuthController --> AuthService : call
+AuthController ..> LogoutResponseDTO : returns
+
+AuthService ..> AuthMapper : uses
+
+AuthMapper ..> LogoutResponseDTO : creates
+
+@enduml

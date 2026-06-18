@@ -1,0 +1,83 @@
+@startuml
+
+!include style.puml
+
+title Sequence Diagram - UC003 Đổi mật khẩu
+
+actor "Người dùng\n(Resident/Collector/Admin)" as User
+boundary "UI\nFrontend" as UI
+control "MiddlewareChain" as Middleware
+control "AuthController" as Controller
+control "AuthService" as Service
+database "AccountRepository" as AccountRepo
+control "PasswordEncoder" as Encoder
+control "AuthMapper" as Mapper
+database "MySQL Database" as DB
+
+User -> UI : Vào chức năng "Đổi mật khẩu"
+User -> UI : Nhập mật khẩu hiện tại,\nmật khẩu mới và xác nhận mật khẩu mới
+User -> UI : Nhấn "Lưu thay đổi"
+
+UI -> UI : Kiểm tra mật khẩu mới\nvà xác nhận mật khẩu
+
+alt Mật khẩu mới và xác nhận không khớp
+    UI --> User : Hiển thị lỗi\n"Mật khẩu xác nhận không khớp"
+else Mật khẩu mới và xác nhận khớp
+    UI -> Middleware : PUT /api/auth/change-password\nAuthorization: Bearer accessToken\nbody: currentPassword, newPassword, confirmPassword
+
+    Middleware -> Middleware : Logging request
+    Middleware -> Middleware : Rate limit check
+    Middleware -> Middleware : Parse JWT token
+    Middleware -> Middleware : Check authenticated user
+
+    alt Token không hợp lệ hoặc hết hạn
+        Middleware --> UI : HTTP 401 Unauthorized
+        UI --> User : Hiển thị lỗi phiên đăng nhập\nvà yêu cầu đăng nhập lại
+    else Token hợp lệ
+        Middleware -> Controller : Forward change password request\nwith accountId from token
+
+        Controller -> Controller : Map JSON body\nthành ChangePasswordRequestDTO
+        Controller -> Controller : Validate password length
+
+        alt Dữ liệu đầu vào không hợp lệ
+            Controller --> UI : HTTP 400 Bad Request\n"Mật khẩu phải có tối thiểu 6 ký tự"
+            UI --> User : Hiển thị lỗi nhập liệu
+        else Dữ liệu đầu vào hợp lệ
+            Controller -> Service : changePassword(accountId,\ncurrentPassword, newPassword)
+
+            Service -> AccountRepo : findById(accountId)
+            AccountRepo -> DB : SELECT account\nWHERE id = ?
+            DB --> AccountRepo : Account data
+            AccountRepo --> Service : Account
+
+            Service -> Encoder : matches(currentPassword,\naccount.passwordHash)
+            Encoder --> Service : true / false
+
+            alt Mật khẩu hiện tại không chính xác
+                Service --> Controller : throw InvalidPasswordException
+                Controller --> UI : HTTP 400 Bad Request\n"Mật khẩu hiện tại không chính xác"
+                UI --> User : Hiển thị lỗi,\nyêu cầu nhập lại
+            else Mật khẩu hiện tại chính xác
+                Service -> Encoder : encode(newPassword)
+                Encoder --> Service : newPasswordHash
+
+                Service -> Service : Cập nhật account.passwordHash
+
+                Service -> AccountRepo : save(account)
+                AccountRepo -> DB : UPDATE account\nSET password_hash = ?\nWHERE id = ?
+                DB --> AccountRepo : Update success
+                AccountRepo --> Service : Updated Account
+
+                Service -> Mapper : toChangePasswordResponse(\n"Đổi mật khẩu thành công")
+                Mapper --> Service : ChangePasswordResponseDTO
+
+                Service --> Controller : ChangePasswordResponseDTO
+                Controller --> UI : HTTP 200 OK\n"Đổi mật khẩu thành công"
+
+                UI --> User : Hiển thị thông báo\nđổi mật khẩu thành công
+            end
+        end
+    end
+end
+
+@enduml

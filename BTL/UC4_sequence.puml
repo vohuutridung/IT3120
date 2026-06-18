@@ -1,0 +1,72 @@
+@startuml
+
+!include style.puml
+
+title Sequence Diagram - UC004 Tra cứu thông tin căn hộ và thành viên
+
+actor "Resident\n(Cư dân)" as Resident
+boundary "UI\nFrontend" as UI
+control "MiddlewareChain" as Middleware
+control "ResidentController" as Controller
+control "ResidentService" as Service
+database "ResidentRepository" as ResidentRepo
+database "ApartmentRepository" as ApartmentRepo
+control "ApartmentInfoMapper" as Mapper
+database "MySQL Database" as DB
+
+Resident -> UI : Mở màn hình\n"Thông tin căn hộ"
+
+UI -> Middleware : GET /api/resident/apartment-info\nAuthorization: Bearer accessToken
+
+Middleware -> Middleware : Logging request
+Middleware -> Middleware : Rate limit check
+Middleware -> Middleware : Parse JWT token
+Middleware -> Middleware : Check role = RESIDENT
+
+alt Token không hợp lệ hoặc không có quyền Resident
+    Middleware --> UI : HTTP 401/403\nUnauthorized / Forbidden
+    UI --> Resident : Hiển thị lỗi xác thực\nhoặc lỗi phân quyền
+else Token hợp lệ và có quyền Resident
+    Middleware -> Controller : Forward request\nwith accountId from token
+
+    Controller -> Service : getApartmentInfo(accountId)
+
+    Service -> ResidentRepo : findByAccountId(accountId)
+    ResidentRepo -> DB : SELECT resident\nWHERE account_id = ?
+    DB --> ResidentRepo : Resident data / null
+    ResidentRepo --> Service : Resident / null
+
+    alt Không tìm thấy thông tin cư dân
+        Service --> Controller : throw ResidentNotFoundException
+        Controller --> UI : HTTP 404 Not Found\n"Không tìm thấy thông tin cư dân"
+        UI --> Resident : Hiển thị thông báo lỗi
+    else Tìm thấy cư dân
+        alt resident.apartmentId == null
+            Service --> Controller : throw ApartmentNotAssignedException
+            Controller --> UI : HTTP 200 OK\n"Chưa có thông tin căn hộ"
+            UI --> Resident : Hiển thị thông báo\n"Chưa có thông tin căn hộ"
+        else Cư dân đã được gán vào căn hộ
+            Service -> ApartmentRepo : findById(resident.apartmentId)
+            ApartmentRepo -> DB : SELECT apartment\nWHERE id = ?
+            DB --> ApartmentRepo : Apartment data
+            ApartmentRepo --> Service : Apartment
+
+            Service -> ResidentRepo : findByApartmentId(apartment.id)
+            ResidentRepo -> DB : SELECT residents\nWHERE apartment_id = ?
+            DB --> ResidentRepo : List<Resident>
+            ResidentRepo --> Service : members
+
+            Service -> Mapper : toApartmentInfoResponse(apartment, members)
+            Mapper -> Mapper : Xác định chủ hộ\nvà chuyển danh sách thành viên
+            Mapper --> Service : ApartmentInfoResponseDTO
+
+            Service --> Controller : ApartmentInfoResponseDTO
+            Controller --> UI : HTTP 200 OK\napartment info + members
+
+            UI --> Resident : Hiển thị thông tin căn hộ:\nsố phòng, tòa nhà, diện tích, chủ hộ
+            UI --> Resident : Hiển thị danh sách thành viên:\nhọ tên, ngày sinh, CCCD, SĐT, email
+        end
+    end
+end
+
+@enduml

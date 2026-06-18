@@ -1,0 +1,99 @@
+@startuml UC1_Class_Diagram
+
+!include style.puml
+
+allowmixing
+
+actor Resident
+actor Collector
+actor Admin
+
+package "Presentation Layer" {
+  class AuthController {
+    + login(dto: LoginRequestDTO): ResponseEntity
+  }
+
+  class LoginRequestDTO {
+    - username: String
+    - password: String
+  }
+
+  class LoginResponseDTO {
+    - accountId: Long
+    - username: String
+    - fullName: String
+    - role: String
+    - accessToken: String
+    - refreshToken: String
+  }
+}
+
+package "Business Layer" {
+  class AuthService {
+    + login(username: String, password: String): LoginResponseDTO
+  }
+
+  class AuthMapper {
+    + toLoginResponse(account: Account, accessToken: String, refreshToken: String): LoginResponseDTO
+  }
+
+  class JwtService {
+    + generateAccessToken(account: Account): String
+    + generateRefreshToken(account: Account): String
+  }
+
+  class PasswordEncoder {
+    + matches(rawPassword: String, encodedPassword: String): Boolean
+  }
+}
+
+package "Data Access Layer" {
+  interface AccountRepository {
+    + findByUsername(username: String): Account
+  }
+}
+
+package "Entity" {
+  class Account {
+    - id: Long
+    - username: String
+    - passwordHash: String
+    - fullName: String
+    - role: Role
+    - status: AccountStatus
+  }
+
+  enum Role {
+    ADMIN
+    COLLECTOR
+    RESIDENT
+  }
+
+  enum AccountStatus {
+    ACTIVE
+    LOCKED
+  }
+}
+
+Resident --> AuthController : login
+Collector --> AuthController : login
+Admin --> AuthController : login
+
+AuthController ..> LoginRequestDTO : receives
+AuthController ..> LoginResponseDTO : returns
+AuthController --> AuthService : call
+
+AuthService --> AccountRepository : find account
+AuthService ..> PasswordEncoder : verify password
+AuthService ..> JwtService : generate tokens
+AuthService ..> AuthMapper : uses
+
+AuthMapper ..> Account : reads
+AuthMapper ..> LoginResponseDTO : creates
+
+AccountRepository ..> Account : manages
+
+Account --> Role
+Account --> AccountStatus
+
+@enduml

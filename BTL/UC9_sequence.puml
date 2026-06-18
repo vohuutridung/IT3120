@@ -1,0 +1,235 @@
+@startuml
+
+!include style.puml
+
+title Sequence Diagram - UC009 Quản lý biến động nhân khẩu
+
+actor "Admin" as Admin
+boundary "UI\nFrontend" as UI
+control "MiddlewareChain" as Middleware
+control "AdminController" as Controller
+control "ResidentService" as Service
+database "ResidentRepository" as ResidentRepo
+database "ApartmentRepository" as ApartmentRepo
+database "DeleteResidentHistoryRepository" as HistoryRepo
+control "ResidentMapper" as Mapper
+database "MySQL Database" as DB
+
+Admin -> UI : Mở màn hình\n"Quản lý nhân khẩu"
+Admin -> UI : Chọn thao tác:\nThêm / Cập nhật / Xóa-Trả phòng
+
+UI -> Middleware : HTTP Request quản lý cư dân\nAuthorization: Bearer accessToken
+
+Middleware -> Middleware : Logging request
+Middleware -> Middleware : Rate limit check
+Middleware -> Middleware : Parse JWT token
+Middleware -> Middleware : Check role = ADMIN
+
+alt Token không hợp lệ hoặc không có quyền Admin
+    Middleware --> UI : HTTP 401/403\nUnauthorized / Forbidden
+    UI --> Admin : Hiển thị lỗi xác thực\nhoặc lỗi phân quyền
+else Token hợp lệ và có quyền Admin
+    Middleware -> Controller : Forward request\nwith adminId from token
+
+    alt Luồng Thêm người đến thuê
+        Admin -> UI : Nhập họ tên, ngày sinh,\nCCCD, SĐT, email, căn hộ
+        UI -> Controller : POST /api/admin/residents\nResidentRequestDTO
+
+        Controller -> Controller : Validate dữ liệu đầu vào
+
+        alt Dữ liệu đầu vào không hợp lệ
+            Controller --> UI : HTTP 400 Bad Request\n"Dữ liệu cư dân không hợp lệ"
+            UI --> Admin : Hiển thị lỗi nhập liệu
+        else Dữ liệu hợp lệ
+            Controller -> Service : createResident(dto)
+
+            Service -> ApartmentRepo : findById(dto.apartmentId)
+            ApartmentRepo -> DB : SELECT apartment\nWHERE id = ?
+            DB --> ApartmentRepo : Apartment data / null
+            ApartmentRepo --> Service : Apartment / null
+
+            alt Không tìm thấy căn hộ
+                Service --> Controller : throw ApartmentNotFoundException
+                Controller --> UI : HTTP 404 Not Found\n"Không tìm thấy căn hộ"
+                UI --> Admin : Hiển thị lỗi căn hộ không tồn tại
+            else Căn hộ tồn tại
+                Service -> ResidentRepo : existsByCitizenId(dto.citizenId)
+                ResidentRepo -> DB : SELECT COUNT(*)\nWHERE citizen_id = ?
+                DB --> ResidentRepo : count
+                ResidentRepo --> Service : true / false
+
+                Service -> ResidentRepo : existsByEmail(dto.email)
+                ResidentRepo -> DB : SELECT COUNT(*)\nWHERE email = ?
+                DB --> ResidentRepo : count
+                ResidentRepo --> Service : true / false
+
+                alt Trùng CCCD hoặc email
+                    Service --> Controller : throw DuplicateResidentException
+                    Controller --> UI : HTTP 409 Conflict\n"CCCD hoặc email đã tồn tại"
+                    UI --> Admin : Hiển thị thông báo dữ liệu trùng lặp
+                else Không trùng dữ liệu
+                    Service -> Mapper : toEntity(dto)
+                    Mapper --> Service : Resident
+
+                    Service -> Service : Gán status = ACTIVE\nvà apartmentId
+
+                    Service -> ResidentRepo : save(resident)
+                    ResidentRepo -> DB : INSERT INTO resident
+                    DB --> ResidentRepo : Insert success
+                    ResidentRepo --> Service : Saved Resident
+
+                    Service -> Service : Nếu căn hộ đang VACANT\nthì cập nhật OCCUPIED
+                    Service -> ApartmentRepo : save(apartment)
+                    ApartmentRepo -> DB : UPDATE apartment status
+                    DB --> ApartmentRepo : Update success
+                    ApartmentRepo --> Service : Updated Apartment
+
+                    Service -> Mapper : toResponseDTO(resident, apartment)
+                    Mapper --> Service : ResidentResponseDTO
+
+                    Service --> Controller : ResidentResponseDTO
+                    Controller --> UI : HTTP 201 Created\nThông tin cư dân mới
+                    UI --> Admin : Hiển thị thông báo\n"Thêm cư dân thành công"
+                end
+            end
+        end
+
+    else Luồng Cập nhật thông tin cư dân
+        Admin -> UI : Chọn cư dân, sửa thông tin\nvà nhấn "Lưu"
+        UI -> Controller : PUT /api/admin/residents/{residentId}\nResidentRequestDTO
+
+        Controller -> Controller : Validate dữ liệu đầu vào
+
+        alt Dữ liệu đầu vào không hợp lệ
+            Controller --> UI : HTTP 400 Bad Request\n"Dữ liệu cư dân không hợp lệ"
+            UI --> Admin : Hiển thị lỗi nhập liệu
+        else Dữ liệu hợp lệ
+            Controller -> Service : updateResident(residentId, dto)
+
+            Service -> ResidentRepo : findById(residentId)
+            ResidentRepo -> DB : SELECT resident\nWHERE id = ?
+            DB --> ResidentRepo : Resident data / null
+            ResidentRepo --> Service : Resident / null
+
+            alt Không tìm thấy cư dân
+                Service --> Controller : throw ResidentNotFoundException
+                Controller --> UI : HTTP 404 Not Found\n"Không tìm thấy cư dân"
+                UI --> Admin : Hiển thị thông báo không tìm thấy
+            else Tìm thấy cư dân
+                Service -> ApartmentRepo : findById(dto.apartmentId)
+                ApartmentRepo -> DB : SELECT apartment\nWHERE id = ?
+                DB --> ApartmentRepo : Apartment data / null
+                ApartmentRepo --> Service : Apartment / null
+
+                alt Không tìm thấy căn hộ
+                    Service --> Controller : throw ApartmentNotFoundException
+                    Controller --> UI : HTTP 404 Not Found\n"Không tìm thấy căn hộ"
+                    UI --> Admin : Hiển thị lỗi căn hộ không tồn tại
+                else Căn hộ tồn tại
+                    Service -> ResidentRepo : existsByCitizenIdAndIdNot(dto.citizenId, residentId)
+                    ResidentRepo -> DB : SELECT COUNT(*)\nWHERE citizen_id = ?\nAND id <> ?
+                    DB --> ResidentRepo : count
+                    ResidentRepo --> Service : true / false
+
+                    Service -> ResidentRepo : existsByEmailAndIdNot(dto.email, residentId)
+                    ResidentRepo -> DB : SELECT COUNT(*)\nWHERE email = ?\nAND id <> ?
+                    DB --> ResidentRepo : count
+                    ResidentRepo --> Service : true / false
+
+                    alt Trùng CCCD hoặc email
+                        Service --> Controller : throw DuplicateResidentException
+                        Controller --> UI : HTTP 409 Conflict\n"CCCD hoặc email đã tồn tại"
+                        UI --> Admin : Hiển thị thông báo dữ liệu trùng lặp
+                    else Không trùng dữ liệu
+                        Service -> Mapper : updateEntity(resident, dto)
+                        Mapper --> Service : Updated Resident
+
+                        Service -> ResidentRepo : save(resident)
+                        ResidentRepo -> DB : UPDATE resident
+                        DB --> ResidentRepo : Update success
+                        ResidentRepo --> Service : Updated Resident
+
+                        Service -> Mapper : toResponseDTO(resident, apartment)
+                        Mapper --> Service : ResidentResponseDTO
+
+                        Service --> Controller : ResidentResponseDTO
+                        Controller --> UI : HTTP 200 OK\nThông tin cư dân đã cập nhật
+                        UI --> Admin : Hiển thị thông báo\n"Cập nhật cư dân thành công"
+                    end
+                end
+            end
+        end
+
+    else Luồng Xóa người khi trả phòng
+        Admin -> UI : Tìm cư dân và nhấn\n"Xóa / Trả phòng"
+        UI -> Controller : DELETE /api/admin/residents/{residentId}\nAuthorization: Bearer accessToken
+
+        Controller -> Service : checkoutResident(residentId, adminId)
+
+        Service -> ResidentRepo : findById(residentId)
+        ResidentRepo -> DB : SELECT resident\nWHERE id = ?
+        DB --> ResidentRepo : Resident data / null
+        ResidentRepo --> Service : Resident / null
+
+        alt Không tìm thấy cư dân
+            Service --> Controller : throw ResidentNotFoundException
+            Controller --> UI : HTTP 404 Not Found\n"Không tìm thấy cư dân"
+            UI --> Admin : Hiển thị thông báo không tìm thấy
+        else Tìm thấy cư dân
+            Service -> ResidentRepo : countOwnersByApartmentId(resident.apartmentId)
+            ResidentRepo -> DB : SELECT COUNT(*)\nWHERE apartment_id = ?\nAND is_owner = true\nAND status = 'ACTIVE'
+            DB --> ResidentRepo : ownerCount
+            ResidentRepo --> Service : ownerCount
+
+            alt Cư dân là Chủ hộ duy nhất
+                Service --> Controller : throw OnlyOwnerException
+                Controller --> UI : HTTP 400 Bad Request\n"Yêu cầu cập nhật chủ hộ mới trước khi xóa"
+                UI --> Admin : Hiển thị cảnh báo\ncần cập nhật chủ hộ mới
+            else Có thể xóa / trả phòng
+                Service -> Service : Tạo DeleteResidentHistory
+
+                Service -> HistoryRepo : save(history)
+                HistoryRepo -> DB : INSERT INTO delete_resident_history
+                DB --> HistoryRepo : Insert success
+                HistoryRepo --> Service : Saved History
+
+                Service -> Service : Giải phóng liên kết căn hộ\nresident.apartmentId = null\nresident.status = MOVED_OUT
+
+                Service -> ResidentRepo : save(resident)
+                ResidentRepo -> DB : UPDATE resident\nSET apartment_id = null,\nstatus = 'MOVED_OUT'
+                DB --> ResidentRepo : Update success
+                ResidentRepo --> Service : Updated Resident
+
+                Service -> ResidentRepo : countActiveResidentsByApartmentId(oldApartmentId)
+                ResidentRepo -> DB : SELECT COUNT(*)\nWHERE apartment_id = ?\nAND status = 'ACTIVE'
+                DB --> ResidentRepo : activeResidentCount
+                ResidentRepo --> Service : activeResidentCount
+
+                alt Căn hộ không còn cư dân nào
+                    Service -> ApartmentRepo : findById(oldApartmentId)
+                    ApartmentRepo -> DB : SELECT apartment\nWHERE id = ?
+                    DB --> ApartmentRepo : Apartment data
+                    ApartmentRepo --> Service : Apartment
+
+                    Service -> Service : Cập nhật apartment.status = VACANT
+
+                    Service -> ApartmentRepo : save(apartment)
+                    ApartmentRepo -> DB : UPDATE apartment status
+                    DB --> ApartmentRepo : Update success
+                    ApartmentRepo --> Service : Updated Apartment
+                else Căn hộ vẫn còn cư dân
+                    Service -> Service : Giữ trạng thái căn hộ là OCCUPIED
+                end
+
+                Service -> Mapper : toActionResponse("Xóa cư dân thành công")
+                Mapper --> Service : ResidentActionResponseDTO
+
+                Service --> Controller : ResidentActionResponseDTO
+                Controller --> UI : HTTP 200 OK\n"Xóa cư dân thành công"
+                UI --> Admin : Hiển thị thông báo\n"Xóa / Trả phòng thành công"
+            end
+        end
+    end
+end
+
+@enduml

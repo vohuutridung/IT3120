@@ -1,0 +1,107 @@
+@startuml
+
+!include style.puml
+
+allowmixing
+
+actor "Resident" as ResidentActor
+
+package "Presentation Layer" {
+  class ResidentController {
+    +getMonthlyBills(accountId: Long, monthYear: String): ResponseEntity
+  }
+
+  class BillResponseDTO {
+    -billId: Long
+    -monthYear: String
+    -totalAmount: Long
+    -status: BillStatus
+    -items: List~BillItemDTO~
+  }
+
+  class BillItemDTO {
+    -feeName: String
+    -amount: Long
+  }
+}
+
+package "Business Layer" {
+  class BillingService {
+    +getMonthlyBills(accountId: Long, monthYear: String): List~BillResponseDTO~
+  }
+
+  class BillMapper {
+    +toBillResponse(bill: MonthlyBill): BillResponseDTO
+    +toBillItemDTO(feeName: String, amount: Long): BillItemDTO
+  }
+}
+
+package "Data Access Layer" {
+  interface ResidentRepository {
+    +findByAccountId(accountId: Long): Resident
+  }
+
+  interface MonthlyBillRepository {
+    +findByApartmentIdAndMonthYear(apartmentId: Long, monthYear: String): List~MonthlyBill~
+  }
+}
+
+package "Entity" {
+  class "Resident" as ResidentEntity {
+    -id: Long
+    -fullName: String
+    -citizenId: String
+    -phoneNumber: String
+    -email: String
+    -accountId: Long
+    -apartmentId: Long
+  }
+
+  class Apartment {
+    -id: Long
+    -roomNumber: String
+    -buildingName: String
+    -area: Double
+  }
+
+  class MonthlyBill {
+    -id: Long
+    -apartmentId: Long
+    -monthYear: String
+    -electricityAmount: Long
+    -waterAmount: Long
+    -managementAmount: Long
+    -parkingAmount: Long
+    -totalAmount: Long
+    -status: BillStatus
+  }
+
+  enum BillStatus {
+    PAID
+    UNPAID
+  }
+}
+
+ResidentActor --> ResidentController : view monthly bills
+
+ResidentController --> BillingService : call
+ResidentController ..> BillResponseDTO : returns
+
+BillingService --> ResidentRepository : find current resident
+BillingService --> MonthlyBillRepository : find monthly bills
+BillingService ..> BillMapper : uses
+
+BillMapper ..> MonthlyBill : reads
+BillMapper ..> BillResponseDTO : creates
+BillMapper ..> BillItemDTO : creates
+
+ResidentRepository ..> ResidentEntity : manages
+MonthlyBillRepository ..> MonthlyBill : manages
+
+Apartment "1" -- "0..*" ResidentEntity : contains
+Apartment "1" -- "0..*" MonthlyBill : has
+
+MonthlyBill --> BillStatus
+BillResponseDTO --> BillStatus
+
+@enduml
